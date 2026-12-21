@@ -5,4 +5,8 @@
     // This isn't a JS lib, but this config is still kind of what we want for this repo
     "github>nunofyobiz/renovate-config:js-lib.json5",
   ],
+
+  // This repository's main requires branches to be up to date before merging, so Renovate keeps its branches
+  // rebased off latest main here. See NOTE(rebaseWhen) in js-base.json5
+  rebaseWhen: "behind-base-branch",
 }

@@ -34,8 +34,28 @@
  *
  *   TL;DR; With paid Github and enforced status checks, CircleCI can be set to only build PRs.
  *          Without the paid Github plan and enforced status checks, the race condition means that Renovate will auto-merge before CircleCI has a chance to run.
- *          Because Renovate is configured to keep branches rebased off latest main, limiting it to only build PRs saves a ton of CI time due to rebases.
+ *          Limiting it to only build PRs also saves CI time whenever Renovate does rebase a branch (see NOTE(rebaseWhen)).
  * 
+ * NOTE(rebaseWhen):
+ *   Renovate rebases a branch only when it conflicts with its base branch, not every time the base branch moves.
+ *   Keeping every branch rebased off latest main rebuilt each of them (a preview deployment, a CI run) on every
+ *   merge to main, which was most of what Renovate cost. A branch still doesn't go stale for long:
+ *     - Renovate rebuilds it from the latest base branch whenever a newer version of its dependency comes out.
+ *     - Anyone can rebase one PR from the PR itself, with the rebase/retry checkbox Renovate puts in its description.
+ *     - The `keep-updated` label (`keepUpdatedLabel`) keeps one PR rebased off latest main, as before. Create the
+ *       label in a repository before using it.
+ *   Pin updates are the exception: Renovate's own `pin` config keeps them on "behind-base-branch", which a top-level
+ *   rebaseWhen doesn't override. They're few, one-off and automerged, so they stay rebased off latest main.
+ *   Automerge still works: GitHub's auto-merge (platformAutomerge) merges a green PR that's behind its base branch,
+ *   unless the repo requires branches to be up to date before merging. Its CI then ran against an older main.
+ *   A repository that does require up-to-date branches sets `rebaseWhen: "behind-base-branch"` in its own config, as
+ *   this repository's renovate.json5 does. Otherwise a PR left behind main without a conflict can never merge, and
+ *   with one PR slot (prConcurrentLimit) it holds up every other update. To recover one there, tick its rebase box.
+ *   An open lockfile maintenance PR is likewise rebased only on a conflict, not refreshed on each scheduled run;
+ *   tick its rebase box to refresh it. After it merges or closes, a scheduled run opens a new one
+ *   (`recreateWhen: "always"`). Security fixes (vulnerabilityAlerts) still open at once, ignoring the schedule and
+ *   the PR limits, and are also rebased only on a conflict.
+ *
  * NOTE(runAllDay):
  *   Ideally, we would only accept updates overnight (to avoid churn while humans are working,	
  *   and to minimize PR distractions in the middle of the day).	
@@ -50,10 +70,11 @@
 {
   $schema: "https://docs.renovatebot.com/renovate-schema.json",
 
-  rebaseWhen: "behind-base-branch", // Always run off latest main to ensure CI is run against the latest code
+  rebaseWhen: "conflicted", // Rebase only on a conflict, not on every merge to main. See NOTE(rebaseWhen)
+  keepUpdatedLabel: "keep-updated", // A PR with this label is kept rebased off latest main. See NOTE(rebaseWhen)
   branchConcurrentLimit: 5, // Allow multiple branches to run concurrently. See NOTE(buildAllBranches) for more details.
   prCreation: "not-pending", // See NOTE(prCreation). Only create PRs once minimumReleaseAge has passed
-  prConcurrentLimit: 1, // Limit to 1 concurrent PR to avoid re-triggering CI for every rebase
+  prConcurrentLimit: 1, // Limit to 1 concurrent PR to limit how much CI runs at once
   // See NOTE(buildAllBranches). With enforced status checks, CircleCI can be configured to only build PRs
 
   // Enable lockfile maintenance. The schedule and priority are configured elsewhere
